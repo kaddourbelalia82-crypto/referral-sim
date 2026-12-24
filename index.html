@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مختبر الخانات (1-10)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px; }
+    .box { max-width: 520px; margin: auto; background: #1b1b1b; border: 1px solid #333; border-radius: 12px; padding: 14px; }
+    .slot { display: flex; justify-content: space-between; align-items: center; background: #242424; padding: 10px; border-radius: 8px; margin-bottom: 8px; }
+    button { background: #c59b27; color: #111; border: 0; border-radius: 6px; padding: 6px 10px; font-weight: 700; cursor: pointer; }
+    .inbox { margin-top: 14px; background: #141414; border: 1px solid #2e2e2e; border-radius: 8px; padding: 10px; }
+    .msg { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #222; }
+    a { color: #7cc4ff; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h3>محاكاة خانات (المرسل: 0674846876)</h3>
+    <div id="slots"></div>
+    <div class="inbox" id="inbox">صندوق الوارد المحلي فارغ.</div>
+  </div>
+  <script>
+    const sender = "0674846876";
+    const refLink = "https://url.hk/i/ar/xr256";
+    const slotsEl = document.getElementById("slots");
+    const inboxEl = document.getElementById("inbox");
+    let empty = true;
+
+    for (let i = 1; i <= 10; i++) {
+      const row = document.createElement("div");
+      row.className = "slot";
+      row.innerHTML = `<span>خانة #${i}</span><button>إرسال</button>`;
+      row.querySelector("button").onclick = () => {
+        if (empty) { inboxEl.innerHTML = ""; empty = false; }
+        const d = document.createElement("div");
+        d.className = "msg";
+        d.innerHTML = `من ${sender} → خانة #${i}: <a href="${refLink}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>`;
+        inboxEl.prepend(d);
+      };
+      slotsEl.appendChild(row);
+    }
+  </script>
+</body>
+</html>
