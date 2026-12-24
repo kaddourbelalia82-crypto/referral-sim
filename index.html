@@ -27,13 +27,14 @@
     .cfg { display: none; background: #171717; border: 1px solid #333; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
     .cfg.open { display: block; }
     .cfg input { margin-bottom: 8px; }
+    .hint { font-size: 11px; color: #f6ad55; margin-bottom: 8px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <div class="box">
     <h3>لوحة الإحالة (المرسل: 0674846876)</h3>
     <div class="bar">
-      <span id="syncStatus">جاهز للربط مع Supabase</span>
+      <span id="syncStatus">وضع محلي نشط (بانتظار مفتاح anon صالح)</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="btn-gray" onclick="toggleCfg()">إعداد الربط</button>
         <button type="button" class="btn-gray" onclick="loadAll()">تحديث من السحابة</button>
@@ -41,9 +42,10 @@
     </div>
 
     <div id="cfgBox" class="cfg">
-      <input id="cfgUrl" placeholder="Project URL (مثال: https://xxxx.supabase.co)" />
-      <input id="cfgKey" placeholder="anon public key" />
-      <div style="display:flex;gap:6px;">
+      <div class="hint">استخدم مفتاح anon العام (JWT يبدأ بـ eyJ...) فقط. لا تضع مفاتيح sb_secret_ أو أسرار التوقيع هنا.</div>
+      <input id="cfgUrl" placeholder="Project URL (https://hmdtkqkgldfjhuptzvhf.supabase.co)" />
+      <input id="cfgKey" placeholder="anon public key (eyJ...)" />
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="btn-green" onclick="saveCfg()">حفظ الربط محلياً</button>
         <button type="button" class="btn-gray" onclick="clearCfg()">مسح</button>
       </div>
@@ -58,10 +60,11 @@
   </div>
 
   <script>
-    const DEFAULT_SUPABASE_URL = "PUT_YOUR_SUPABASE_URL_HERE";
-    const DEFAULT_SUPABASE_ANON_KEY = "PUT_YOUR_SUPABASE_ANON_KEY_HERE";
+    const DEFAULT_SUPABASE_URL = "https://hmdtkqkgldfjhuptzvhf.supabase.co";
+    const DEFAULT_SUPABASE_ANON_KEY = "";
     const REF_LINK = "https://url.hk/i/ar/xr256";
     const SENDER = "0674846876";
+    const CACHE_KEY = "referral_sim_cache_v1";
 
     const PRESETS = {
       1: { phone: "0611111111", value: 10 },
@@ -86,34 +89,73 @@
       };
     }
 
+    function saveLocalCache() {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
+
+    function loadLocalCache() {
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        for (let i = 1; i <= 10; i++) {
+          if (parsed[i]) {
+            state[i] = { ...state[i], ...parsed[i], messages: Array.isArray(parsed[i].messages) ? parsed[i].messages : [] };
+          }
+        }
+      } catch (_) {}
+    }
+
+    function normalizeUrl(rawUrl) {
+      let u = (rawUrl || "").trim();
+      if (u.startsWith("//")) u = "https:" + u;
+      u = u.replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
+      return u;
+    }
+
     function getConfig() {
-      const savedUrl = (localStorage.getItem("sb_url") || "").trim();
+      const savedUrl = normalizeUrl(localStorage.getItem("sb_url") || "");
       const savedKey = (localStorage.getItem("sb_key") || "").trim();
-      const url = (savedUrl || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, "");
-      const key = (savedKey || DEFAULT_SUPABASE_ANON_KEY).trim();
+      const url = savedUrl || normalizeUrl(DEFAULT_SUPABASE_URL);
+      const key = savedKey || DEFAULT_SUPABASE_ANON_KEY.trim();
       return { url, key };
     }
 
     function hasSupabase() {
       const { url, key } = getConfig();
-      return url.startsWith("https://") && !url.includes("PUT_YOUR_") && key.length > 20 && !key.includes("PUT_YOUR_");
+      return /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) && key.startsWith("eyJ") && key.length > 40;
     }
 
     function toggleCfg() {
       const box = document.getElementById("cfgBox");
       const { url, key } = getConfig();
-      document.getElementById("cfgUrl").value = url.includes("PUT_YOUR_") ? "" : url;
-      document.getElementById("cfgKey").value = key.includes("PUT_YOUR_") ? "" : key;
+      document.getElementById("cfgUrl").value = url;
+      document.getElementById("cfgKey").value = key;
       box.classList.toggle("open");
     }
 
     function saveCfg() {
-      const url = document.getElementById("cfgUrl").value.trim().replace(/\/+$/, "");
+      const url = normalizeUrl(document.getElementById("cfgUrl").value);
       const key = document.getElementById("cfgKey").value.trim();
-      if (!url.startsWith("https://") || !key) {
-        setStatus("أدخل رابط HTTPS صحيح ومفتاح anon العام");
+
+      if (key.startsWith("sb_secret_") || key.startsWith("Sb_secret_")) {
+        setStatus("مرفوض: لا يُسمح بحفظ المفاتيح السرية في المتصفح");
         return;
       }
+      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) {
+        setStatus("أدخل رابط مشروع صحيح مثل https://hmdtkqkgldfjhuptzvhf.supabase.co");
+        return;
+      }
+      if (!key.startsWith("eyJ")) {
+        setStatus("تم حفظ الرابط؛ أدخل مفتاح anon بصيغة eyJ... للمزامنة السحابية");
+        localStorage.setItem("sb_url", url);
+        localStorage.removeItem("sb_key");
+        document.getElementById("cfgBox").classList.remove("open");
+        return;
+      }
+
       localStorage.setItem("sb_url", url);
       localStorage.setItem("sb_key", key);
       document.getElementById("cfgBox").classList.remove("open");
@@ -123,7 +165,7 @@
     function clearCfg() {
       localStorage.removeItem("sb_url");
       localStorage.removeItem("sb_key");
-      document.getElementById("cfgUrl").value = "";
+      document.getElementById("cfgUrl").value = normalizeUrl(DEFAULT_SUPABASE_URL);
       document.getElementById("cfgKey").value = "";
       setStatus("تم مسح إعدادات الربط المحلية");
     }
@@ -199,9 +241,10 @@
       state[i].target_phone = target;
       state[i].sender_phone = SENDER;
       state[i].updated_at = new Date().toISOString();
+      saveLocalCache();
 
       if (!hasSupabase()) {
-        setStatus("أدخل رابط ومفتاح Supabase للحفظ السحابي");
+        setStatus(`تم حفظ الخانة #${i} محلياً (أدخل مفتاح anon صالح للمزامنة)`);
         return;
       }
 
@@ -226,7 +269,7 @@
         });
         setStatus(`تم حفظ الخانة #${i} في Supabase`);
       } catch (e) {
-        setStatus(`خطأ حفظ #${i}: ${String(e.message || e).slice(0, 80)}`);
+        setStatus(`محلي فقط (#${i}) - تعذر الحفظ السحابي: ${String(e.message || e).slice(0, 65)}`);
       }
     }
 
@@ -330,8 +373,11 @@
     }
 
     async function loadAll() {
+      loadLocalCache();
+      render();
+
       if (!hasSupabase()) {
-        render();
+        setStatus("وضع محلي نشط (أدخل مفتاح anon صالح للمزامنة)");
         return;
       }
       try {
@@ -348,9 +394,10 @@
             };
           }
         });
+        saveLocalCache();
         setStatus("متصل بـ Supabase");
       } catch (e) {
-        setStatus(`تعذر التحميل: ${String(e.message || e).slice(0, 80)}`);
+        setStatus(`وضع محلي - تعذر التحميل: ${String(e.message || e).slice(0, 65)}`);
       }
       render();
     }
