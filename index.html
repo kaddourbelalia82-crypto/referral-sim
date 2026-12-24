@@ -24,6 +24,9 @@
     .msg:last-child { border-bottom: 0; }
     .msg-add { display: flex; gap: 6px; margin-top: 8px; }
     .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .cfg { display: none; background: #171717; border: 1px solid #333; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+    .cfg.open { display: block; }
+    .cfg input { margin-bottom: 8px; }
   </style>
 </head>
 <body>
@@ -31,7 +34,19 @@
     <h3>لوحة الإحالة (المرسل: 0674846876)</h3>
     <div class="bar">
       <span id="syncStatus">جاهز للربط مع Supabase</span>
-      <button type="button" class="btn-gray" onclick="loadAll()">تحديث من السحابة</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn-gray" onclick="toggleCfg()">إعداد الربط</button>
+        <button type="button" class="btn-gray" onclick="loadAll()">تحديث من السحابة</button>
+      </div>
+    </div>
+
+    <div id="cfgBox" class="cfg">
+      <input id="cfgUrl" placeholder="Project URL (مثال: https://xxxx.supabase.co)" />
+      <input id="cfgKey" placeholder="anon public key" />
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn-green" onclick="saveCfg()">حفظ الربط محلياً</button>
+        <button type="button" class="btn-gray" onclick="clearCfg()">مسح</button>
+      </div>
     </div>
 
     <div class="msg-add" style="margin-bottom:12px;">
@@ -43,8 +58,8 @@
   </div>
 
   <script>
-    const SUPABASE_URL = "PUT_YOUR_SUPABASE_URL_HERE";
-    const SUPABASE_ANON_KEY = "PUT_YOUR_SUPABASE_ANON_KEY_HERE";
+    const DEFAULT_SUPABASE_URL = "PUT_YOUR_SUPABASE_URL_HERE";
+    const DEFAULT_SUPABASE_ANON_KEY = "PUT_YOUR_SUPABASE_ANON_KEY_HERE";
     const REF_LINK = "https://url.hk/i/ar/xr256";
     const SENDER = "0674846876";
 
@@ -59,25 +74,67 @@
       const p = PRESETS[i] || { phone: "", value: 0 };
       state[i] = {
         slot_num: i,
+        sender_phone: SENDER,
+        target_phone: p.phone,
         phone_label: p.phone,
+        inbox_code: `RX_76_TO_${p.phone || "SLOT_" + String(i).padStart(2, "0")}`,
         ref_link: REF_LINK,
-        status: "جديد",
+        status: p.phone ? "جاهز" : "فارغ",
         slot_value: p.value,
         inbox_count: 0,
         messages: []
       };
     }
 
+    function getConfig() {
+      const savedUrl = (localStorage.getItem("sb_url") || "").trim();
+      const savedKey = (localStorage.getItem("sb_key") || "").trim();
+      const url = (savedUrl || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, "");
+      const key = (savedKey || DEFAULT_SUPABASE_ANON_KEY).trim();
+      return { url, key };
+    }
+
     function hasSupabase() {
-      return SUPABASE_URL.startsWith("http") && !SUPABASE_URL.includes("PUT_YOUR_");
+      const { url, key } = getConfig();
+      return url.startsWith("https://") && !url.includes("PUT_YOUR_") && key.length > 20 && !key.includes("PUT_YOUR_");
+    }
+
+    function toggleCfg() {
+      const box = document.getElementById("cfgBox");
+      const { url, key } = getConfig();
+      document.getElementById("cfgUrl").value = url.includes("PUT_YOUR_") ? "" : url;
+      document.getElementById("cfgKey").value = key.includes("PUT_YOUR_") ? "" : key;
+      box.classList.toggle("open");
+    }
+
+    function saveCfg() {
+      const url = document.getElementById("cfgUrl").value.trim().replace(/\/+$/, "");
+      const key = document.getElementById("cfgKey").value.trim();
+      if (!url.startsWith("https://") || !key) {
+        setStatus("أدخل رابط HTTPS صحيح ومفتاح anon العام");
+        return;
+      }
+      localStorage.setItem("sb_url", url);
+      localStorage.setItem("sb_key", key);
+      document.getElementById("cfgBox").classList.remove("open");
+      loadAll();
+    }
+
+    function clearCfg() {
+      localStorage.removeItem("sb_url");
+      localStorage.removeItem("sb_key");
+      document.getElementById("cfgUrl").value = "";
+      document.getElementById("cfgKey").value = "";
+      setStatus("تم مسح إعدادات الربط المحلية");
     }
 
     async function sb(path, options = {}) {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      const { url, key } = getConfig();
+      const res = await fetch(`${url}/rest/v1/${path}`, {
         ...options,
         headers: {
-          "apikey": SUPABASE_ANON_KEY,
-          "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+          "apikey": key,
+          "Authorization": `Bearer ${key}`,
           "Content-Type": "application/json",
           "Prefer": "resolution=merge-duplicates,return=representation",
           ...(options.headers || {})
@@ -101,7 +158,7 @@
       wrap.innerHTML = "";
       for (let i = 1; i <= 10; i++) {
         const s = state[i];
-        const target = (s.phone_label || "").trim();
+        const target = (s.target_phone || s.phone_label || "").trim();
         const routeId = buildRouteId(i, target);
         const body = encodeURIComponent(`RedotPay [${routeId}]: ${REF_LINK}`);
         const smsHref = target ? `sms:${target}?body=${body}` : `sms:?body=${body}`;
@@ -137,8 +194,10 @@
     }
 
     async function upsertSlot(i) {
-      const target = document.getElementById(`phone-${i}`)?.value.trim() || "";
+      const target = (document.getElementById(`phone-${i}`)?.value || "").trim();
       state[i].phone_label = target;
+      state[i].target_phone = target;
+      state[i].sender_phone = SENDER;
       state[i].updated_at = new Date().toISOString();
 
       if (!hasSupabase()) {
@@ -146,25 +205,37 @@
         return;
       }
 
-      setStatus(`جاري حفظ الخانة #${i}...`);
-      const payload = {
-        slot_num: i,
-        phone_label: state[i].phone_label,
-        ref_link: REF_LINK,
-        status: state[i].status,
-        messages: state[i].messages || []
-      };
-      await sb("referral_slots?on_conflict=slot_num", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-      setStatus(`تم حفظ الخانة #${i} في Supabase`);
+      try {
+        setStatus(`جاري حفظ الخانة #${i}...`);
+        const payload = {
+          slot_num: i,
+          sender_phone: SENDER,
+          target_phone: target,
+          phone_label: target,
+          inbox_code: state[i].inbox_code || `RX_76_TO_${target || "SLOT_" + String(i).padStart(2, "0")}`,
+          ref_link: REF_LINK,
+          slot_value: Number(state[i].slot_value ?? 0),
+          inbox_count: Number(state[i].inbox_count ?? 0),
+          status: state[i].status || "جديد",
+          messages: state[i].messages || [],
+          updated_at: state[i].updated_at
+        };
+        await sb("referral_slots?on_conflict=slot_num", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        setStatus(`تم حفظ الخانة #${i} في Supabase`);
+      } catch (e) {
+        setStatus(`خطأ حفظ #${i}: ${String(e.message || e).slice(0, 80)}`);
+      }
     }
 
     async function bindSlot(i) {
-      const target = document.getElementById(`phone-${i}`)?.value.trim() || "";
+      const target = (document.getElementById(`phone-${i}`)?.value || "").trim();
       const routeId = buildRouteId(i, target);
       const now = new Date().toLocaleTimeString("ar-DZ", { hour: "2-digit", minute: "2-digit" });
+      state[i].target_phone = target;
+      state[i].phone_label = target;
       state[i].status = "مرتبط";
       state[i].messages = [...(state[i].messages || []), { dir: "out", text: `ربط ${routeId}`, time: now }];
       render();
@@ -172,18 +243,20 @@
     }
 
     async function simulateInbox(i, customText = null, delta = 5) {
-      const target = (document.getElementById(`phone-${i}`)?.value.trim() || state[i].phone_label || `SLOT_${i}`);
+      const target = (document.getElementById(`phone-${i}`)?.value || "").trim() || state[i].target_phone || state[i].phone_label || `SLOT_${i}`;
       const bodyText = customText || `RedotPay ${REF_LINK} ${target}`;
       const now = new Date().toLocaleTimeString("ar-DZ", { hour: "2-digit", minute: "2-digit" });
+      let syncedByRpc = false;
 
       if (hasSupabase()) {
         try {
+          const { url, key } = getConfig();
           setStatus(`جاري تسجيل استقبال محاكى للخانة #${i}...`);
-          const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/log_simulated_inbox`, {
+          const res = await fetch(`${url}/rest/v1/rpc/log_simulated_inbox`, {
             method: "POST",
             headers: {
-              "apikey": SUPABASE_ANON_KEY,
-              "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+              "apikey": key,
+              "Authorization": `Bearer ${key}`,
               "Content-Type": "application/json"
             },
             body: JSON.stringify({
@@ -193,22 +266,31 @@
             })
           });
           if (res.ok) {
-            const updated = await res.json();
+            const raw = await res.json();
+            const updated = Array.isArray(raw) ? raw[0] : raw;
             if (updated && typeof updated.slot_value === "number") {
-              state[i].slot_value = updated.slot_value;
-              state[i].inbox_count = updated.inbox_count;
-              state[i].status = updated.status;
+              const slotIdx = updated.slot_num || i;
+              state[slotIdx].slot_value = updated.slot_value;
+              state[slotIdx].inbox_count = updated.inbox_count;
+              state[slotIdx].status = updated.status || "مستلم (محاكاة)";
+              state[slotIdx].messages = [...(state[slotIdx].messages || []), { dir: "in_sim", text: bodyText, time: now }];
+              syncedByRpc = true;
+              render();
+              await upsertSlot(slotIdx);
+              return;
             }
           }
         } catch (_) {}
       }
 
-      state[i].inbox_count = (state[i].inbox_count || 0) + 1;
-      state[i].slot_value = (state[i].slot_value || 0) + delta;
-      state[i].status = "مستلم (محاكاة)";
-      state[i].messages = [...(state[i].messages || []), { dir: "in_sim", text: bodyText, time: now }];
-      render();
-      await upsertSlot(i);
+      if (!syncedByRpc) {
+        state[i].inbox_count = Number(state[i].inbox_count || 0) + 1;
+        state[i].slot_value = Number(state[i].slot_value || 0) + delta;
+        state[i].status = "مستلم (محاكاة)";
+        state[i].messages = [...(state[i].messages || []), { dir: "in_sim", text: bodyText, time: now }];
+        render();
+        await upsertSlot(i);
+      }
     }
 
     async function ingestText() {
@@ -220,7 +302,8 @@
       let targetSlot = 1;
       if (foundPhone) {
         for (let i = 1; i <= 10; i++) {
-          if ((document.getElementById(`phone-${i}`)?.value.trim() || state[i].phone_label) === foundPhone) {
+          const current = ((document.getElementById(`phone-${i}`)?.value || "").trim() || state[i].target_phone || state[i].phone_label);
+          if (current === foundPhone) {
             targetSlot = i;
             break;
           }
@@ -259,13 +342,15 @@
             state[r.slot_num] = {
               ...state[r.slot_num],
               ...r,
+              target_phone: r.target_phone ?? r.phone_label ?? state[r.slot_num].target_phone,
+              phone_label: r.phone_label ?? r.target_phone ?? state[r.slot_num].phone_label,
               messages: Array.isArray(r.messages) ? r.messages : []
             };
           }
         });
         setStatus("متصل بـ Supabase");
       } catch (e) {
-        setStatus("تعذر التحميل: تحقق من URL و anon key وسياسات RLS");
+        setStatus(`تعذر التحميل: ${String(e.message || e).slice(0, 80)}`);
       }
       render();
     }
